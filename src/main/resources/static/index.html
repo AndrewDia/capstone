@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>AI Assistant</title>
+  <link rel="stylesheet" href="/styles.css"/>
+</head>
+<body>
+<div id="app">
+
+  <div id="docs-panel">
+    <h3>📂 Documents</h3>
+    <div id="doc-grid"></div>
+  </div>
+
+  <div id="chat-panel">
+    <header><span class="dot"></span> Capstone - AI IT Assistant</header>
+    <div id="messages"></div>
+    <div id="input-area">
+      <input id="input" type="text" placeholder="Ask something..." autocomplete="off"/>
+      <button id="send">Send</button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  const messages = document.getElementById('messages');
+  const input = document.getElementById('input');
+  const send = document.getElementById('send');
+  const docGrid = document.getElementById('doc-grid');
+
+  // Load documents on startup
+  fetch('/documents').then(r => r.json()).then(docs => {
+    docs.forEach(name => {
+      const card = document.createElement('a');
+      card.className = 'doc-card';
+      card.dataset.name = name;
+      card.href = `/documents/${encodeURIComponent(name)}`;
+      card.target = '_blank';
+      card.innerHTML = `
+        <div class="doc-icon">📄</div>
+        <div class="doc-info">
+          <div class="doc-name" title="${name}">${name}</div>
+          <div class="doc-type">PDF</div>
+        </div>`;
+      docGrid.appendChild(card);
+    });
+  });
+
+  function highlightDocs(usedDocuments) {
+    document.querySelectorAll('.doc-card').forEach(card => {
+      card.classList.remove('active');
+      card.querySelector('.doc-badge')?.remove();
+    });
+    if (!usedDocuments) return;
+    usedDocuments.forEach(name => {
+      const card = [...document.querySelectorAll('.doc-card')]
+        .find(c => c.dataset.name === name);
+      if (card) {
+        card.classList.add('active');
+        const badge = document.createElement('span');
+        badge.className = 'doc-badge';
+        badge.textContent = 'Used';
+        card.querySelector('.doc-info').appendChild(badge);
+      }
+    });
+  }
+
+  function addBubble(text, role, toolsUsed, fromDocs) {
+    const bubble = document.createElement('div');
+    bubble.className = `bubble ${role}`;
+    bubble.textContent = text;
+    if (fromDocs) {
+      const src = document.createElement('span');
+      src.className = 'source-badge';
+      src.textContent = '📂 From internal documents';
+      bubble.appendChild(src);
+    }
+    if (toolsUsed?.length > 0) {
+      const badges = document.createElement('div');
+      badges.className = 'tools-badge';
+      toolsUsed.forEach(t => {
+        const tag = document.createElement('span');
+        tag.className = 'tool-tag';
+        tag.textContent = t;
+        badges.appendChild(tag);
+      });
+      bubble.appendChild(badges);
+    }
+    if (role === 'assistant') {
+      const evalBtn = document.createElement('button');
+      evalBtn.className = 'eval-btn';
+      evalBtn.textContent = '⭐ Evaluate';
+      evalBtn.onclick = () => evaluateResponse(text, evalBtn);
+      bubble.appendChild(evalBtn);
+    }
+    messages.appendChild(bubble);
+    messages.scrollTop = messages.scrollHeight;
+  }
+
+  let lastUserMessage = '';
+
+  async function evaluateResponse(answer, btn) {
+    btn.disabled = true;
+    btn.textContent = 'Evaluating…';
+    const res = await fetch('/evaluate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: lastUserMessage, answer })
+    });
+    const data = await res.json();
+    btn.replaceWith(createEvalPanel(data));
+  }
+
+  function createEvalPanel(data) {
+    const panel = document.createElement('div');
+    panel.className = 'eval-panel';
+    panel.innerHTML =
+      `<span>🎯 Accuracy: ${data.accuracy}/5</span>` +
+      `<span>🔍 Relevance: ${data.relevance}/5</span>` +
+      `<span>💬 Clarity: ${data.clarity}/5</span>` +
+      `<span>${data.factCheck ? '✅' : '❌'} Fact check</span>` +
+      `<span>${data.relevancy ? '✅' : '❌'} Relevancy check</span>` +
+      `<p>${data.feedback}</p>`;
+    return panel;
+  }
+
+  async function sendMessage() {
+    const text = input.value.trim();
+    if (!text) return;
+
+    highlightDocs([]);
+    addBubble(text, 'user');
+    lastUserMessage = text;
+    input.value = '';
+    send.disabled = true;
+
+    const typing = document.createElement('div');
+    typing.className = 'bubble assistant typing';
+    typing.textContent = 'Thinking…';
+    messages.appendChild(typing);
+    messages.scrollTop = messages.scrollHeight;
+
+    try {
+      const res = await fetch('/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: text })
+      });
+      const data = await res.json();
+      typing.remove();
+      addBubble(data.answer, 'assistant', data.toolsUsed, data.fromDocs);
+      highlightDocs([]);
+    } catch (e) {
+      typing.remove();
+      addBubble('Error: could not reach the server.', 'assistant');
+    } finally {
+      send.disabled = false;
+      input.focus();
+    }
+  }
+
+  send.addEventListener('click', sendMessage);
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') sendMessage(); });
+</script>
+</body>
+</html>

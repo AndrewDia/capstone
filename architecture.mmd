@@ -1,0 +1,44 @@
+flowchart TD
+    User["Employee (Browser)"]
+    UI["Frontend
+    index.html + styles.css"]
+    Controller["ChatController
+    POST /chat
+    POST /evaluate
+    GET /documents"]
+    Advisor["QuestionAnswerAdvisor
+    similarity ≥ 0.75"]
+    PgVector[("pgvector
+    PostgreSQL")]
+    Tools["CapstoneTools
+    getCurrentDate()
+    getAssetAge()
+    getEmployeeName()"]
+    LLM["OpenAI GPT-4o"]
+    Ingestion["IngestionService
+    (on startup)"]
+    Docs["PDF Documents
+    src/main/resources/docs/"]
+    Evaluators["Evaluators
+    LLM-as-judge
+    FactCheckingEvaluator
+    RelevancyEvaluator"]
+
+    User -->|"question"| UI
+    UI -->|"POST /chat"| Controller
+    Controller --> Advisor
+    Advisor -->|"vector search"| PgVector
+    PgVector -->|"relevant chunks"| Advisor
+    Advisor -->|"enriched prompt"| LLM
+    Controller -->|"tool calls"| Tools
+    Tools -->|"tool results"| LLM
+    LLM -->|"answer"| Controller
+    Controller -->|"answer + metadata"| UI
+    UI -->|"POST /evaluate"| Controller
+    Controller --> Evaluators
+    Evaluators -->|"LLM calls"| LLM
+    Evaluators -->|"scores + pass/fail"| UI
+    UI -->|"response"| User
+
+    Docs -->|"read on startup"| Ingestion
+    Ingestion -->|"embed + store"| PgVector
